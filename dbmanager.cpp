@@ -17,7 +17,10 @@ DbManager::DbManager(QObject *parent) : QObject(parent)
     }
 
     // اسم ملف قاعدة البيانات الخاص بـ xv6
-    QString dbPath = dir.filePath("C:/Users/rubaa/Desktop/xv6-educational-main/events.db");
+    // (كان هنا مسار مطلق من جهاز ويندوز آخر "C:/Users/rubaa/..." تم لصقه بالغلط،
+    //  وهذا هو سبب "unable to open database file" في اللوج - القاعدة اسمها فقط
+    //  events.db وتُبنى داخل مجلد بيانات التطبيق appDataPath أعلاه.)
+    QString dbPath = dir.filePath("events.db");
 
     m_db = QSqlDatabase::addDatabase("QSQLITE");
     m_db.setDatabaseName(dbPath);

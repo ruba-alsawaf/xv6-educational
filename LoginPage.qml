@@ -7,6 +7,24 @@ Item {
     anchors.fill: parent
     signal loginSuccess()
 
+    // "Remember me" - starts checked if we already have something saved,
+    // so returning students see their info prefilled without extra clicks.
+    property bool rememberMe: credentialStore.hasSavedCredentials
+
+    Component.onCompleted: {
+        if (credentialStore.hasSavedCredentials) {
+            userField.text = credentialStore.savedEmail
+            passField.text = credentialStore.savedPassword
+        }
+    }
+
+    // Called from Main.qml when the backend forces this session out
+    // (duplicate login on another machine - see SocketIoClient::forceLogout).
+    function showForcedLogoutMessage(reason) {
+        errorText.text = "⚠   " + reason
+        errorText.visible = true
+    }
+
     // ── Animated diagonal lines ────────────────────────────────────────────
     Canvas {
         anchors.fill: parent
@@ -203,10 +221,10 @@ Item {
 
                 Item { height: 52; width: 1 }
 
-                // Username
+                // Email (the backend authenticates by email - see auth.service.ts)
                 Column { width: parent.width; spacing: 0
                     Text {
-                        text: "USERNAME"
+                        text: "EMAIL"
                         color: Qt.rgba(6/255,182/255,212/255, 0.65)
                         font.family: "Segoe UI"; font.pixelSize: 10
                         font.letterSpacing: 2.5; font.bold: true
@@ -217,7 +235,7 @@ Item {
                         width: parent.width; height: 34
                         color: "#ffffff"; font.pixelSize: 16; font.family: "Segoe UI"
                         Text {
-                            text: "Enter username"
+                            text: "Enter email"
                             color: Qt.rgba(255,255,255,0.18)
                             font.pixelSize: 16; font.family: "Segoe UI"
                             visible: !parent.text; anchors.verticalCenter: parent.verticalCenter
@@ -262,7 +280,39 @@ Item {
                     }
                 }
 
-                Item { height: 16; width: 1 }
+                Item { height: 18; width: 1 }
+
+                // Remember me
+                Row {
+                    spacing: 8
+                    Rectangle {
+                        id: rememberBox
+                        width: 16; height: 16; radius: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: rootLogin.rememberMe ? Qt.rgba(6/255,182/255,212/255,0.25) : "transparent"
+                        border.color: rootLogin.rememberMe ? "#06b6d4" : Qt.rgba(255,255,255,0.3)
+                        border.width: 1
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Text {
+                            anchors.centerIn: parent; text: "✓"; visible: rootLogin.rememberMe
+                            color: "#06b6d4"; font.pixelSize: 10; font.bold: true
+                        }
+                    }
+                    Text {
+                        text: "Remember my email and password on this device"
+                        color: Qt.rgba(255,255,255,0.45)
+                        font.family: "Segoe UI"; font.pixelSize: 11
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -4 // slightly larger hit target than the visuals
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: rootLogin.rememberMe = !rootLogin.rememberMe
+                    }
+                }
+
+                Item { height: 14; width: 1 }
 
                 // Error
                 Item {
@@ -272,7 +322,7 @@ Item {
                     Behavior on height { NumberAnimation { duration: 180 } }
                     Text {
                         id: errorText
-                        text: "⚠   Invalid username or password"
+                        text: "⚠   Invalid email or password"
                         color: "#f43f5e"; font.pixelSize: 12; font.family: "Segoe UI"
                         visible: false; anchors.verticalCenter: parent.verticalCenter
                     }
@@ -311,7 +361,7 @@ Item {
                         Row {
                             anchors.centerIn: parent; spacing: 12
                             Text {
-                                text: "SIGN IN"
+                                text: apiClient.isBusy ? "SIGNING IN…" : "SIGN IN"
                                 color: "#ffffff"; font.family: "Segoe UI"
                                 font.pixelSize: 13; font.bold: true; font.letterSpacing: 3
                                 anchors.verticalCenter: parent.verticalCenter
@@ -320,11 +370,14 @@ Item {
                                 text: "→"; color: "#06b6d4"
                                 font.pixelSize: 16; font.bold: true
                                 anchors.verticalCenter: parent.verticalCenter
+                                visible: !apiClient.isBusy
                             }
                         }
 
                         MouseArea {
-                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            anchors.fill: parent; hoverEnabled: true
+                            enabled: !apiClient.isBusy
+                            cursorShape: Qt.PointingHandCursor
                             onEntered: signInBtn.hov = true
                             onExited:  signInBtn.hov = false
                             onClicked: doLogin()
@@ -357,8 +410,30 @@ Item {
     }
 
     function doLogin() {
-        var ok = dbManager.authenticate(userField.text, passField.text)
-        if (ok) { errorText.visible = false; rootLogin.loginSuccess() }
-        else    { errorText.visible = true; shakeAnim.start() }
+        if (apiClient.isBusy) return
+        errorText.visible = false
+        // Real database-driven authentication against the NestJS backend
+        // (POST /auth/login). Result arrives asynchronously via the
+        // loginSucceeded/loginFailed signals handled below.
+        apiClient.login(userField.text, passField.text)
+    }
+
+    // ── Wire up ApiClient's async login result ─────────────────────────────
+    Connections {
+        target: apiClient
+        function onLoginSucceeded() {
+            errorText.visible = false
+            if (rootLogin.rememberMe) {
+                credentialStore.remember(userField.text, passField.text)
+            } else {
+                credentialStore.forget()
+            }
+            rootLogin.loginSuccess()
+        }
+        function onLoginFailed(message) {
+            errorText.text = "⚠   " + message
+            errorText.visible = true
+            shakeAnim.start()
+        }
     }
 }

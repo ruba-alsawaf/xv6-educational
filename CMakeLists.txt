@@ -6,7 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTORCC ON)
 
 # 1. جلب كل المكتبات المطلوبة بما فيها الـ Sql والـ Network الحيوية للشات بوت
-find_package(Qt6 REQUIRED COMPONENTS Quick Core5Compat Sql Network)
+# WebSockets is required by SocketIoClient (live exam lockdown + forceLogout).
+find_package(Qt6 REQUIRED COMPONENTS Quick Core5Compat Sql Network WebSockets)
 
 # 2. إعداد مشروع Qt القياسي بالإصدار المطلوب
 qt_standard_project_setup(REQUIRES 6.7)
@@ -18,6 +19,14 @@ qt_add_executable(appxv6ui
     dbmanager.h
     chatbotclient.cpp
     chatbotclient.h
+    ApiClient.h
+    ApiClient.cpp
+    SocketIoClient.h
+    SocketIoClient.cpp
+    ExamController.h
+    ExamController.cpp
+    CredentialStore.h
+    CredentialStore.cpp
     resources.qrc
 )
 
@@ -69,6 +78,7 @@ qt_add_qml_module(appxv6ui
         LoggingQuizPage.qml
         InodesQuizPage.qml
         LockMonitorPage.qml
+        ExamOverlay.qml
         NavigationLogic.js
     RESOURCES
         test.png
@@ -77,6 +87,14 @@ qt_add_qml_module(appxv6ui
         chatbotclient.cpp
         SOURCES CoreEngineBackend.h
         SOURCES CoreEngineBackend.cpp
+        SOURCES ApiClient.h
+        SOURCES ApiClient.cpp
+        SOURCES SocketIoClient.h
+        SOURCES SocketIoClient.cpp
+        SOURCES ExamController.h
+        SOURCES ExamController.cpp
+        SOURCES CredentialStore.h
+        SOURCES CredentialStore.cpp
 )
 
 # 5. ربط مكتبات Qt بالمشروع (هذا ما كان ناقصاً)
@@ -86,6 +104,7 @@ target_link_libraries(appxv6ui
         Qt6::Core5Compat
         Qt6::Sql
         Qt6::Network
+        Qt6::WebSockets
 )
 
 # الإعدادات الخاصة بأنظمة التشغيل (Windows / macOS)

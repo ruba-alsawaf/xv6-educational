@@ -64,6 +64,10 @@ Window {
         id: mainDashboard
         anchors.fill: parent
         visible: false
+        // Belt-and-suspenders: ExamOverlay visually covers everything during
+        // an active exam, but this also blocks keyboard/mouse interaction
+        // with the dashboard underneath while the lockdown is in effect.
+        enabled: !examController.examActive
 
         Row {
             anchors.fill: parent
@@ -197,11 +201,11 @@ Window {
                             Rectangle {
                                 width: 28; height: 28; radius: 14; anchors.verticalCenter: parent.verticalCenter
                                 color: Qt.rgba(139,92,246,0.3); border.color: "#a78bfa"; border.width: 1
-                                Text { anchors.centerIn: parent; text: dbManager.getCurrentUser().substring(0,2).toUpperCase(); color: "#a78bfa"; font.pixelSize: 10; font.bold: true }
+                                Text { anchors.centerIn: parent; text: (apiClient.displayName || apiClient.username || "?").substring(0,2).toUpperCase(); color: "#a78bfa"; font.pixelSize: 10; font.bold: true }
                             }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                Text { text: dbManager.getCurrentUser(); color: "#ffffff"; font.pixelSize: 11; font.bold: true; font.family: "Segoe UI" }
+                                Text { text: apiClient.displayName || apiClient.username; color: "#ffffff"; font.pixelSize: 11; font.bold: true; font.family: "Segoe UI" }
                                 Text { text: "Profile & Grades"; color: Qt.rgba(255,255,255,0.38); font.pixelSize: 9; font.family: "Segoe UI" }
                             }
                         }
@@ -217,7 +221,13 @@ Window {
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Text { anchors.centerIn: parent; text: "Logout"; color: "white"; font.pixelSize: 12; font.bold: true; font.family: "Segoe UI" }
                         MouseArea { id: logoutMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: { dbManager.logout(); mainDashboard.visible = false; loginScreen.visible = true }
+                            onClicked: {
+                                dbManager.logout()
+                                socketClient.disconnectFromServer()
+                                apiClient.logout()
+                                mainDashboard.visible = false
+                                loginScreen.visible = true
+                            }
                         }
                     }
                 }
@@ -274,6 +284,28 @@ Window {
     LoginPage {
         id: loginScreen; z: 100
         onLoginSuccess: { loginScreen.visible = false; mainDashboard.visible = true; refreshAttendance() }
+    }
+
+    // ── Forced logout (duplicate session on another machine) ───────────────
+    // See SocketIoClient::forceLogout - main.cpp already tears down the
+    // in-memory session; this is purely the UI-side reaction.
+    Connections {
+        target: socketClient
+        function onForceLogout(reason) {
+            mainDashboard.visible = false
+            loginScreen.visible = true
+            loginScreen.showForcedLogoutMessage(reason)
+        }
+    }
+
+    // ── Live exam lockdown overlay ──────────────────────────────────────────
+    // Sits above everything (sidebar, lessons, chatbot) whenever the School
+    // Admin opens a quiz (lessonStatusChanged -> QUIZ_OPEN) or while the
+    // post-submission results screen is showing.
+    ExamOverlay {
+        anchors.fill: parent
+        z: 500
+        visible: examController.examActive || examController.examFinished
     }
 
     // ══════════════════════════════════════════════════════════════════════
