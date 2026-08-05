@@ -4,7 +4,10 @@ import sys
 import pexpect
 
 def main():
-    project_dir = "/home/kinan/xv6-educational-os/"
+    # مسار المشروع محسوب دائماً من مكان هذا الملف نفسه (وليس ثابتاً على جهاز
+    # معين)، لذلك يبقى صحيحاً حتى لو نقلت المجلد الكامل XV6_System إلى أي
+    # كمبيوتر آخر أو أي مسار آخر.
+    project_dir = os.path.dirname(os.path.abspath(__file__))
     log_file_path = os.path.join(project_dir, "qemu.log")
     
     try:

@@ -124,8 +124,14 @@ runcmd(struct cmd *cmd)
 
   case BACK:
     bcmd = (struct backcmd*)cmd;
-    if(fork1() == 0)
-      runcmd(bcmd->cmd);
+    {
+      int bg_pid = fork1();
+      if(bg_pid == 0)
+        runcmd(bcmd->cmd);
+      // نطبع الـ PID الحقيقي للعملية التي عملت في الخلفية (مثلاً "csexport &")
+      // حتى تقدر أدوات خارجية (مثل واجهة الـQt) تعرفه وتوقفه لاحقاً بـ "kill".
+      printf("BGPID %d\n", bg_pid);
+    }
     break;
   }
   exit(0);

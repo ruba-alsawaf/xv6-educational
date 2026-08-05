@@ -1,15 +1,31 @@
 #!/usr/bin/env python3
 import json
 import sqlite3
+import sys
 import time
 import uuid
 import re
-import subprocess
-import threading
 from pathlib import Path
 
-LOG_PATH = "qemu.log"
-DB_PATH = "events.db"
+# مشكلة خطيرة كانت تسبب موت هذا السكربت فوراً في كل مرة يُشغَّل فيها من
+# Xv6Controller (QProcess على Windows): طباعة الرموز التعبيرية (📡/✓/🛑) كانت
+# تفشل بـ"UnicodeEncodeError: 'charmap' codec can't encode..." لأن مخرجات
+# العملية الفرعية على Windows لا تستخدم UTF-8 افتراضياً بل ترميز الجهاز
+# المحلي (عادة cp1252)، وهذا لا يدعم هذه الرموز. النتيجة: كان هذا السكربت
+# ينهار عند أول سطر print تقريباً (قبل حتى فتح qemu.log)، فبيانات lock
+# Monitor لم تكن تُحدَّث إطلاقاً طوال الجلسة. الحل: نفرض UTF-8 على المخرجات
+# صراحة، مع errors="replace" كطبقة حماية إضافية ضد أي رمز غير متوقع مستقبلاً.
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+# محسوبة دائماً بالنسبة لمكان هذا الملف حتى تعمل بغض النظر عن مجلد العمل
+# الحالي (CWD) أو الجهاز الذي يتم تشغيل السكربت عليه.
+_BASE_DIR = Path(__file__).resolve().parent
+LOG_PATH = str(_BASE_DIR / "qemu.log")
+DB_PATH = str(_BASE_DIR / "events.db")
 SESSION_ID = str(uuid.uuid4())
 
 def extract_json(line: str, marker: str) -> dict | None:
@@ -69,61 +85,32 @@ def insert_lock_info(cur: sqlite3.Cursor, event: dict) -> None:
         event.get("contention", 0)
     ))
 
-def run_qemu_and_log():
-    """Run QEMU, save output to log, and periodically send 'lockinfo' command"""
-    print("🚀 Starting xv6 in background...")
-    
-    # تشغيل النظام وتوجيه المدخلات والمخرجات
-    process = subprocess.Popen(
-        ["make", "qemu"], 
-        stdin=subprocess.PIPE, 
-        stdout=subprocess.PIPE, 
-        stderr=subprocess.STDOUT,
-        text=True
-    )
-
-    # مؤقت آلي لإرسال أمر lockinfo كل 3 ثواني
-    def send_commands():
-        time.sleep(4)  # انتظار إقلاع النظام
-        while process.poll() is None:
-            try:
-                process.stdin.write("lockinfo\n")
-                process.stdin.flush()
-                time.sleep(3) # عدلي هذا الرقم لتسريع أو إبطاء جلب البيانات
-            except:
-                break
-
-    threading.Thread(target=send_commands, daemon=True).start()
-
-    # كتابة مخرجات النظام إلى ملف qemu.log
-    with open(LOG_PATH, "w", encoding="utf-8") as f:
-        for line in process.stdout:
-            f.write(line)
-            f.flush()
+def wait_for_log_file(path: Path) -> None:
+    while not path.exists():
+        print(f"[WAIT] Waiting for {path} to appear...")
+        time.sleep(1)
 
 def main():
-    # 1. تشغيل xv6 في Thread منفصل حتى لا يتوقف الكود
-    qemu_thread = threading.Thread(target=run_qemu_and_log, daemon=True)
-    qemu_thread.start()
-    
-    # إعطاء النظام ثانية ليقوم بإنشاء ملف اللوج
-    time.sleep(1)
-    
-    if not Path(LOG_PATH).exists():
-        open(LOG_PATH, 'w').close()
-    
+    # ملاحظة مهمة: هذا السكربت لم يعد يشغّل QEMU بنفسه. نظام xv6 الوحيد
+    # يُشغَّل الآن من مكان واحد فقط (Xv6Controller في تطبيق الـQt، أو
+    # run_xv6_monitor.py عند التشغيل اليدوي)، وهذا السكربت يكتفي بمتابعة نفس
+    # ملف qemu.log المشترك وتحويل أسطر LOCK_EV إلى قاعدة البيانات. تشغيل
+    # "make qemu" من هنا أيضاً كان يفتح نسخة xv6 ثانية منفصلة ويكتب على نفس
+    # ملف qemu.log في نفس الوقت، فيتعارض مع أي نسخة أخرى شغّالة أصلاً.
+    wait_for_log_file(Path(LOG_PATH))
+
     con = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
     cur = con.cursor()
     ensure_schema(con)
-    
+
     last_pos = 0
     lock_count = 0
-    
-    print("📡 Listening for LOCK_EV data...")
+
+    print("[LOCK] Listening for LOCK_EV data...")
     try:
-        while qemu_thread.is_alive():
+        while True:
             try:
                 with open(LOG_PATH, "r", encoding="utf-8", errors="ignore") as f:
                     f.seek(last_pos)
@@ -133,20 +120,20 @@ def main():
                         if lock_event:
                             insert_lock_info(cur, lock_event)
                             lock_count += 1
-                    
+
                     last_pos = f.tell()
-                    
+
                     if lock_count > 0:
                         con.commit()
-                        print(f"✓ Saved: {lock_count} new lock records to Database")
+                        print(f"[OK] Saved: {lock_count} new lock records to Database")
                         lock_count = 0
             except IOError:
                 pass
-            
+
             time.sleep(1) # تحقق من الملف كل ثانية
-            
+
     except KeyboardInterrupt:
-        print("\n🛑 Stopping system and saving database...")
+        print("\n[STOP] Stopping... saving database.")
         con.commit()
         con.close()
 

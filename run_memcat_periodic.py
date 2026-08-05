@@ -9,8 +9,20 @@ import uuid
 import sys
 from pathlib import Path
 
-LOG_PATH = "qemu.log"
-DB_PATH = "events.db"
+# طبقة حماية وقائية: نفس فئة الخلل يلي كسر run_lockinfo_periodic.py وrun_cpuinfo_periodic.py
+# (UnicodeEncodeError عند الطباعة عبر QProcess على Windows) - هذا الملف حالياً
+# آمن (بدون رموز خاصة بالطباعة)، لكن نفرض UTF-8 هنا أيضاً لمنع تكرار نفس الخلل مستقبلاً.
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+# محسوبة دائماً بالنسبة لمكان هذا الملف حتى تعمل بغض النظر عن مجلد العمل
+# الحالي (CWD) أو الجهاز الذي يتم تشغيل السكربت عليه.
+_BASE_DIR = Path(__file__).resolve().parent
+LOG_PATH = str(_BASE_DIR / "qemu.log")
+DB_PATH = str(_BASE_DIR / "events.db")
 SESSION_ID = str(uuid.uuid4())
 
 MEMCAT_RE = re.compile(

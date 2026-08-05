@@ -29,6 +29,15 @@ extern char trampoline[]; // trampoline.S
 // must be acquired before any p->lock.
 struct spinlock wait_lock;
 
+// عدادات عمر النظام (lifetime) لعدد العمليات المُنشأة/المنتهية - يقرأها
+// sys_getprocstats (kernel/sysproc.c) لتعبئة struct proc_stats.total_created/
+// total_exited، التي كانت غير مُنفَّذة إطلاقاً سابقاً (sys_getprocstats كانت
+// فقط "return 0;"). قفل مستقل خاص بهما فقط - لا يُحجز أبداً أثناء حجز p->lock
+// بمكان آخر، فلا يوجد أي احتمال تعارض ترتيب أقفال (lock ordering) مع الباقي.
+struct spinlock stats_lock;
+uint64 total_procs_created = 0;
+uint64 total_procs_exited = 0;
+
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
 // guard page.
@@ -50,6 +59,7 @@ void procinit(void) {
 
   initlock(&pid_lock, "nextpid");
   initlock(&wait_lock, "wait_lock");
+  initlock(&stats_lock, "stats_lock");
   for (p = proc; p < &proc[NPROC]; p++) {
     initlock(&p->lock, "proc");
     p->state = UNUSED;
@@ -113,6 +123,13 @@ static struct proc *allocproc(void) {
 found:
   p->pid = allocpid();
   p->state = USED;
+
+  // إحصائية عمر النظام: عملية جديدة صار لها slot فعلياً الآن (حتى لو فشل
+  // تخصيصها بعد سطرين وترجع لـUNUSED عبر freeproc - هذا نادر جداً وغير مهم
+  // لإحصائية مراقبة عامة). راجع تعريف stats_lock بأعلى هذا الملف.
+  acquire(&stats_lock);
+  total_procs_created++;
+  release(&stats_lock);
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -330,6 +347,12 @@ void kexit(int status) {
 
   p->xstate = status;
   p->state = ZOMBIE;
+
+  // إحصائية عمر النظام: هذه اللحظة بالضبط هي "خروج فعلي" - بغض النظر متى
+  // بيجي الأب يعمل wait() على الجثة (زومبي) لاحقاً. راجع stats_lock أعلاه.
+  acquire(&stats_lock);
+  total_procs_exited++;
+  release(&stats_lock);
 
   release(&wait_lock);
 

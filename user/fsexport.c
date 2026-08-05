@@ -271,20 +271,23 @@ else if(e->type == LAYER_FILE){
 
 int main(void) {
     printf("FS Buffer Cache Export starting...\n");
-    
-    while (1) {
+
+    // "one-shot" الآن (يفرّغ الأحداث المتوفرة حالياً ثم يخرج) - نفس سبب
+    // التعديل بـcsexport.c: تشغيله بالخلفية بحلقة لا نهائية كان يسبب تشابك
+    // مخرجات مع أوامر أخرى ويصعّب ضمان قتله بشكل موثوق.
+    for (;;) {
         int n_fs = fsread(fs_ev, 16);
         if (n_fs < 0) {
             fprintf(2, "fsexport: error reading fslog\n");
             exit(1);
         }
+        if (n_fs == 0)
+            break;
 
         for (int i = 0; i < n_fs; i++) {
             print_fs_event(&fs_ev[i]);
         }
-
-        // استخدام sleep(2) بدلاً من pause في xv6 لضمان استمرار الحلقة
-        pause(2); 
     }
-    return 0;
+
+    exit(0);
 }

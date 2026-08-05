@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
 import json
 import sqlite3
+import sys
 import time
 import uuid
 import re
 from pathlib import Path
 from collections import defaultdict
 
+# نفس مشكلة run_lockinfo_periodic.py: طباعة رمز "✓" كانت تُسقط هذا السكربت
+# بـUnicodeEncodeError عند تشغيله عبر Xv6Controller (QProcess على Windows لا
+# يستخدم UTF-8 افتراضياً). نفرض UTF-8 صراحة هنا كطبقة حماية.
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 #test ruba
 
-LOG_PATH = "qemu.log"
-DB_PATH = "events.db"
+# محسوبة دائماً بالنسبة لمكان هذا الملف حتى تعمل بغض النظر عن مجلد العمل
+# الحالي (CWD) أو الجهاز الذي يتم تشغيل السكربت عليه.
+_BASE_DIR = Path(__file__).resolve().parent
+LOG_PATH = str(_BASE_DIR / "qemu.log")
+DB_PATH = str(_BASE_DIR / "events.db")
 
 SESSION_ID = str(uuid.uuid4())
 def extract_json(line: str, marker: str) -> dict | None:
@@ -153,7 +166,7 @@ def main():
                     last_pos = f.tell()
                     if cpu_count > 0:
                         con.commit()
-                        print(f"✓ Saved: {cpu_count} CPU records, {proc_count} PROC records")
+                        print(f"[OK] Saved: {cpu_count} CPU records, {proc_count} PROC records")
                         cpu_count = 0
                         proc_count = 0
             except IOError:
